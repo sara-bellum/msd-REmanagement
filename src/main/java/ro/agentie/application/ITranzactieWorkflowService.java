@@ -54,5 +54,7 @@ public interface ITranzactieWorkflowService {
 
     Rezultat getRezultat(Integer id);
 
+    List<Rezultat> cautaDupaStare(StareRezultat stare);
 
+    List<Rezultat> cautaDupaAgentResponsabil(Integer agentId);
 }
