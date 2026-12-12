@@ -150,4 +150,13 @@ public class TranzactieApplicationService implements ITranzactieWorkflowService 
         modifica(id, "REZILIERE_INCHIRIERE", r -> r.reziliazaInchiriere(motiv));
     }
 
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public java.util.List<Rezultat> cautaDupaStare(StareRezultat stare) {
+        return rezultate.findByStare(java.util.Objects.requireNonNull(stare));
+    }
+
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public java.util.List<Rezultat> cautaDupaAgentResponsabil(Integer agentId) {
+        return rezultate.findByAgentResponsabilId(java.util.Objects.requireNonNull(agentId));
+    }
 }
