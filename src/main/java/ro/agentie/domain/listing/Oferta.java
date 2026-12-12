@@ -38,7 +38,7 @@ public class Oferta extends Entitate {
     // Owned child rows follow the parent lifecycle and are deleted when removed from this collection.
     @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true)
     @JoinColumn(name = "oferta_id")
-    @OrderBy("domainId ASC")
+    @OrderBy("ordineAfisare ASC, domainId ASC")
     private List<ImgOferta> imagini = new ArrayList<>();
 
     public Oferta(
