@@ -1,15 +1,17 @@
 package ro.agentie.domain.transaction;
 
 import jakarta.persistence.*;
-import java.math.*;
-import java.time.LocalDate;
-import java.util.*;
+
 import ro.agentie.domain.client.*;
 import ro.agentie.domain.listing.*;
 import ro.agentie.domain.shared.*;
 
+import java.math.*;
+import java.time.LocalDate;
+import java.util.*;
+
 /** Aggregate root for negotiation, contract and participants. No public state setters. */
-// Only transaction initiation, reservation and cancellation are persistent in this delivery.
+// The aggregate persists negotiation, its contract and participants as one business lifecycle.
 @Entity
 @Table(name = "rezultate", uniqueConstraints = @UniqueConstraint(columnNames = "domain_id"))
 public class Rezultat extends Entitate {
@@ -49,46 +51,21 @@ public class Rezultat extends Entitate {
     @Enumerated(EnumType.STRING)
     private StareRezultat stare = StareRezultat.INITIAT;
 
-    // These advanced objects are deliberately unmapped; guards prevent silently losing their state.
-    @Transient private Contract contract;
-    @Transient private List<PropunerePret> propuneri = new ArrayList<>();
+    // The owning FK is unique: a transaction has at most one contract, shared by no other result.
+    @OneToOne(fetch = FetchType.LAZY, cascade = CascadeType.ALL, orphanRemoval = true)
+    @JoinColumn(name = "contract_id", unique = true)
+    private Contract contract;
+
+    // Keep every proposal and decision as history; clients save them through the aggregate root.
+    @OneToMany(mappedBy = "rezultat", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("domainId ASC")
+    private List<PropunerePret> propuneri = new ArrayList<>();
 
     // Cascade owned children; removing a child from this collection deletes its row.
     // The child field named in mappedBy owns the foreign-key relationship.
     @OneToMany(mappedBy = "rezultat", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("domainId ASC")
     private List<AgentRezultat> participanti = new ArrayList<>();
-
-    // Validate the minimal persistence scope before insert or update reaches the database.
-    @PrePersist
-    @PreUpdate
-    private void verificaScopPersistenta() {
-        Reguli.cere(
-                (stare == StareRezultat.INITIAT || stare == StareRezultat.ANULAT)
-                        && contract == null
-                        && propuneri.isEmpty()
-                        && pretConvenit == null
-                        && comisionCumparator.signum() == 0
-                        && comisionVanzator.signum() == 0,
-                "Doar initierea si anularea tranzactiilor sunt persistente in aceasta etapa.");
-    }
-
-    // Runtime capability flag, not a stored business column.
-    @Transient private boolean persistentaMinima;
-
-    // After loading or first persistence, block advanced mutations that cannot be stored yet.
-    @PostLoad
-    @PostPersist
-    private void limitePersistenta() {
-        persistentaMinima = true;
-    }
-
-    // Memory workflows keep their original capabilities; persisted results enforce the minimal scope.
-    private void necesitaPersistentaCompleta() {
-        Reguli.cere(
-                !persistentaMinima,
-                "Persistenta negocierii, contractelor si platilor nu este implementata in aceasta etapa.");
-    }
 
     public Rezultat(Integer id, Interes interes, Agent agent, LocalDate data) {
         super(id);
@@ -97,8 +74,16 @@ public class Rezultat extends Entitate {
         dataRezultat = Objects.requireNonNull(data);
         // All rejection checks precede changes to other aggregate roots.
         interes.verificaIntrareInTranzactie();
+        Reguli.cere(
+                interes.getVizionari().stream()
+                        .anyMatch(
+                                v ->
+                                        v.getStare() == StareVizionare.EFECTUATA
+                                                && !v.getDataOra().toLocalDate().isAfter(data)),
+                "Data tranzactiei precede vizionarea efectuata!");
         Reguli.cere(interes.getOferta().esteDisponibila(), "Oferta nu mai este activa!");
-        Reguli.cere(!data.isBefore(interes.getDataInteres()), "Data tranzactiei precede interesul!");
+        Reguli.cere(
+                !data.isBefore(interes.getDataInteres()), "Data tranzactiei precede interesul!");
         verificaAgent(agent);
         tipRezultat =
                 interes.getOferta().getTipOferta() == TipOferta.VANZARE
@@ -113,12 +98,12 @@ public class Rezultat extends Entitate {
     private void verificaAgent(Agent a) {
         Objects.requireNonNull(a);
         Reguli.cere(
-                !a.esteAceeasiPersoanaCu(interes.getClient()) && !a.esteProprietarul(interes.getOferta()),
+                !a.esteAceeasiPersoanaCu(interes.getClient())
+                        && !a.esteProprietarul(interes.getOferta()),
                 "Agentul nu poate intermedia o tranzactie in care este parte!");
     }
 
     public void adaugaAgentRezultat(Agent agent) {
-        necesitaPersistentaCompleta();
         Reguli.cere(
                 Set.of(
                                 StareRezultat.INITIAT,
@@ -131,13 +116,13 @@ public class Rezultat extends Entitate {
         Reguli.cere(
                 participanti.stream().noneMatch(p -> p.getAgent().esteAceeasiPersoanaCu(agent)),
                 "Agentul participa deja!");
-        Reguli.cere(participanti.size() < 4, "Nu se pot adauga mai mult de 4 agenti la un rezultat!");
+        Reguli.cere(
+                participanti.size() < 4, "Nu se pot adauga mai mult de 4 agenti la un rezultat!");
         participanti.add(new AgentRezultat(participanti.size() + 1, agent, this));
     }
 
     public PropunerePret adaugaPropunere(
             BigDecimal suma, ParteNegociere parte, LocalDate data, String observatii) {
-        necesitaPersistentaCompleta();
         Reguli.cere(
                 stare == StareRezultat.INITIAT || stare == StareRezultat.NEGOCIERE,
                 "Negocierea nu este permisa!");
@@ -153,8 +138,10 @@ public class Rezultat extends Entitate {
         PropunerePret pending = getPropunereInAsteptare();
         if (pending != null)
             Reguli.cere(
-                    pending.getParte() != parte, "Aceeasi parte nu poate propune de doua ori fara raspuns!");
-        PropunerePret p = new PropunerePret(propuneri.size() + 1, suma, parte, data, observatii);
+                    pending.getParte() != parte,
+                    "Aceeasi parte nu poate propune de doua ori fara raspuns!");
+        PropunerePret p =
+                new PropunerePret(propuneri.size() + 1, this, suma, parte, data, observatii);
         if (pending != null) pending.marcheazaContrapropusa();
         propuneri.add(p);
         stare = StareRezultat.NEGOCIERE;
@@ -162,7 +149,6 @@ public class Rezultat extends Entitate {
     }
 
     public void acceptaPropunerea() {
-        necesitaPersistentaCompleta();
         Reguli.cere(stare == StareRezultat.NEGOCIERE, "Tranzactia nu este in negociere!");
         PropunerePret p = asteptare();
         p.accepta();
@@ -171,7 +157,6 @@ public class Rezultat extends Entitate {
     }
 
     public void respingePropunerea() {
-        necesitaPersistentaCompleta();
         Reguli.cere(stare == StareRezultat.NEGOCIERE, "Tranzactia nu este in negociere!");
         PropunerePret p = asteptare();
         p.respinge();
@@ -191,11 +176,10 @@ public class Rezultat extends Entitate {
     }
 
     public Contract pregatesteContract() {
-        necesitaPersistentaCompleta();
         Reguli.cere(
                 stare == StareRezultat.CONVENIT && contract == null,
                 "Contractul poate fi creat doar dupa acordul de pret!");
-        contract = new Contract(getId(), tipRezultat, pretConvenit);
+        contract = new Contract(getId(), this, tipRezultat, pretConvenit);
         stare = StareRezultat.PREGATIRE_CONTRACT;
         return contract;
     }
@@ -207,25 +191,21 @@ public class Rezultat extends Entitate {
             LocalDate inceput,
             LocalDate sfarsit,
             String clauze) {
-        necesitaPersistentaCompleta();
         verificaPregatire();
         contract.modificaConditii(metoda, avans, grafic, inceput, sfarsit, clauze);
     }
 
     public void trimiteContractLaNegociere() {
-        necesitaPersistentaCompleta();
         verificaPregatire();
         contract.trimiteLaNegociere();
     }
 
     public void convineContract() {
-        necesitaPersistentaCompleta();
         verificaPregatire();
         contract.convine();
     }
 
     public void semneazaContract(LocalDate data) {
-        necesitaPersistentaCompleta();
         verificaPregatire();
         Reguli.cere(data != null && !data.isBefore(dataRezultat), "Data semnarii este invalida!");
         contract.semneaza(data);
@@ -240,7 +220,6 @@ public class Rezultat extends Entitate {
     }
 
     public void stabilesteComisioane(BigDecimal cumparator, BigDecimal vanzator) {
-        necesitaPersistentaCompleta();
         Reguli.cere(
                 stare != StareRezultat.FINALIZAT && stare != StareRezultat.ANULAT,
                 "Tranzactia este inchisa!");
@@ -250,25 +229,23 @@ public class Rezultat extends Entitate {
         Reguli.nenegativ(cumparator, "Comision cumparator");
         Reguli.nenegativ(vanzator, "Comision vanzator");
         Reguli.cere(
-                cumparator.scale() <= 2 && vanzator.scale() <= 2, "Comisioanele au maximum doua zecimale!");
+                cumparator.scale() <= 2 && vanzator.scale() <= 2,
+                "Comisioanele au maximum doua zecimale!");
         comisionCumparator = cumparator;
         comisionVanzator = vanzator;
     }
 
     public void inregistreazaPlataAvans() {
-        necesitaPersistentaCompleta();
         verificaSemnat();
         contract.inregistreazaPlataAvans();
     }
 
     public void inregistreazaPlataComisionCumparator() {
-        necesitaPersistentaCompleta();
         verificaSemnat();
         comisionCumparatorPlatit = true;
     }
 
     public void inregistreazaPlataComisionVanzator() {
-        necesitaPersistentaCompleta();
         verificaSemnat();
         comisionVanzatorPlatit = true;
     }
@@ -283,22 +260,25 @@ public class Rezultat extends Entitate {
     }
 
     public void finalizeaza(LocalDate data) {
-        necesitaPersistentaCompleta();
         verificaSemnat();
         Reguli.cere(
-                data != null && !data.isBefore(dataRezultat) && !data.isBefore(contract.getDataSemnare()),
+                data != null
+                        && !data.isBefore(dataRezultat)
+                        && !data.isBefore(contract.getDataSemnare()),
                 "Data finalizarii este invalida!");
         Reguli.cere(
                 contract.obligatiiFinanciareIndeplinite(),
                 "Avansul prevazut in contract nu a fost platit!");
         Reguli.cere(comisioanePlatite(), "Comisioanele agentiei nu au fost platite integral!");
         Reguli.cere(
-                interes.getStare() == StareInteres.IN_TRANZACTIE, "Interesul nu este in tranzactie!");
+                interes.getStare() == StareInteres.IN_TRANZACTIE,
+                "Interesul nu este in tranzactie!");
         Reguli.cere(
                 interes.getCerere() == null || interes.getCerere().getStare() == StareCerere.ACTIVA,
                 "Cererea nu este activa!");
         Reguli.cere(
-                contract.getStare() == StareContract.SEMNAT || contract.getStare() == StareContract.ACTIV,
+                contract.getStare() == StareContract.SEMNAT
+                        || contract.getStare() == StareContract.ACTIV,
                 "Contractul nu permite finalizarea!");
         Oferta o = interes.getOferta();
         o.verificaRezervare(getId());
@@ -314,9 +294,6 @@ public class Rezultat extends Entitate {
     // Release the reservation and restore the interest in the same application transaction.
     public void anuleaza(String motiv, LocalDate data) {
         Reguli.cere(
-                !persistentaMinima || stare == StareRezultat.INITIAT,
-                "Doar tranzactiile initiate pot fi anulate in aceasta etapa.");
-        Reguli.cere(
                 stare != StareRezultat.SEMNAT
                         && stare != StareRezultat.FINALIZAT
                         && stare != StareRezultat.ANULAT,
@@ -325,8 +302,9 @@ public class Rezultat extends Entitate {
         Reguli.cere(data != null && !data.isBefore(dataRezultat), "Data anularii este invalida!");
         interes.getOferta().verificaRezervare(getId());
         Reguli.cere(
-                interes.getStare() == StareInteres.IN_TRANZACTIE, "Interesul nu este in tranzactie!");
-        if (contract != null) contract.reziliaza();
+                interes.getStare() == StareInteres.IN_TRANZACTIE,
+                "Interesul nu este in tranzactie!");
+        if (contract != null) contract.reziliaza(text);
         PropunerePret p = getPropunereInAsteptare();
         if (p != null) p.respinge();
         interes.getOferta().elibereaza(getId());
@@ -336,7 +314,6 @@ public class Rezultat extends Entitate {
     }
 
     public void incheieInchiriere() {
-        necesitaPersistentaCompleta();
         Reguli.cere(
                 stare == StareRezultat.FINALIZAT && tipRezultat == TipRezultat.INCHIRIERE,
                 "Nu exista inchiriere finalizata!");
@@ -344,20 +321,19 @@ public class Rezultat extends Entitate {
     }
 
     public void reziliazaInchiriere(String motiv) {
-        necesitaPersistentaCompleta();
         Reguli.cere(
                 stare == StareRezultat.FINALIZAT
                         && tipRezultat == TipRezultat.INCHIRIERE
                         && contract.getStare() == StareContract.ACTIV,
                 "Nu exista contract de inchiriere activ!");
-        Reguli.text(motiv, "Motiv");
-        contract.reziliaza();
+        contract.reziliaza(motiv);
     }
 
     /** Agent pool is 40%; distribute remainder cents deterministically in participant order. */
     public BigDecimal getComisionAgent(Agent agent) {
         Reguli.cere(
-                stare == StareRezultat.FINALIZAT, "Comisionul agentului se calculeaza dupa finalizare!");
+                stare == StareRezultat.FINALIZAT,
+                "Comisionul agentului se calculeaza dupa finalizare!");
         int index = -1;
         for (int i = 0; i < participanti.size(); i++)
             if (participanti.get(i).getAgent().esteAceeasiPersoanaCu(agent)) index = i;
@@ -366,7 +342,8 @@ public class Rezultat extends Entitate {
                 getComisionAgentieTotal()
                         .multiply(new BigDecimal("0.40"))
                         .setScale(2, RoundingMode.HALF_UP);
-        BigDecimal share = pool.divide(BigDecimal.valueOf(participanti.size()), 2, RoundingMode.DOWN);
+        BigDecimal share =
+                pool.divide(BigDecimal.valueOf(participanti.size()), 2, RoundingMode.DOWN);
         int remainder =
                 pool.subtract(share.multiply(BigDecimal.valueOf(participanti.size())))
                         .movePointRight(2)

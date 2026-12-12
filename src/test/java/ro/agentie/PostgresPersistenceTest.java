@@ -3,10 +3,7 @@ package ro.agentie;
 import static org.junit.jupiter.api.Assertions.*;
 
 import jakarta.persistence.EntityManager;
-import java.math.BigDecimal;
-import java.time.*;
-import java.util.function.Supplier;
-import javax.sql.DataSource;
+
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.WebApplicationType;
@@ -15,6 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.support.TransactionTemplate;
+
 import ro.agentie.application.*;
 import ro.agentie.domain.client.*;
 import ro.agentie.domain.listing.*;
@@ -22,6 +20,12 @@ import ro.agentie.domain.shared.*;
 import ro.agentie.domain.transaction.*;
 import ro.agentie.infrastructure.*;
 import ro.agentie.infrastructure.jpa.*;
+
+import java.math.BigDecimal;
+import java.time.*;
+import java.util.function.Supplier;
+
+import javax.sql.DataSource;
 
 /** Real PostgreSQL, actual commits, and a new persistence context for every reload. */
 // Use real commits and fresh persistence contexts to distinguish database state from Java memory.
@@ -49,15 +53,18 @@ class PostgresPersistenceTest {
 
     @BeforeEach
     void isolatedDatabase() {
-        // This suite truncates tables; refuse cleanup unless the actual database has the test suffix.
+        // This suite truncates tables; refuse cleanup unless the actual database has the test
+        // suffix.
         String database = jdbc.queryForObject("select current_database()", String.class);
         assertTrue(
-                database.endsWith("_test"), "Refusing cleanup: test database name must end in _test");
-        // Reset application rows only; retain Flyway history and do not use a shared development database.
+                database.endsWith("_test"),
+                "Refusing cleanup: test database name must end in _test");
+        // Reset application rows only; retain Flyway history and do not use a shared development
+        // database.
         jdbc.execute(
-                "TRUNCATE demo_dataset, agenti_rezultate, rezultate, vizionari, interese, cerere_zone,"
-                        + " cereri, imagini_oferte, oferte, proprietati, agent_zone, agenti, persoane, zone"
-                        + " CASCADE");
+                "TRUNCATE demo_dataset, propuneri_pret, contracte, agenti_rezultate, rezultate,"
+                        + " vizionari, interese, cerere_zone, cereri, imagini_oferte, oferte,"
+                        + " proprietati, agent_zone, agenti, persoane, zone CASCADE");
         // Rebuild the same fictional fixtures after cleanup through the real persistent factory.
         factory.initDomainServiceEntities();
     }
@@ -66,10 +73,12 @@ class PostgresPersistenceTest {
     private <T> T tx(Supplier<T> operation) {
         return transaction.execute(
                 status -> {
-                    // Avoid passing an assertion merely because an entity is still cached in the persistence context.
+                    // Avoid passing an assertion merely because an entity is still cached in the
+                    // persistence context.
                     em.clear();
                     T result = operation.get();
-                    // Send pending SQL before this transaction commits so database failures are observable.
+                    // Send pending SQL before this transaction commits so database failures are
+                    // observable.
                     em.flush();
                     return result;
                 });
@@ -77,14 +86,18 @@ class PostgresPersistenceTest {
 
     private record Scenario(SampleData sample, Integer interesId, Integer vizionareId) {}
 
-    // Prepare a valid listing/client/viewing path using application services rather than raw SQL fixtures.
+    // Prepare a valid listing/client/viewing path using application services rather than raw SQL
+    // fixtures.
     private Scenario scenario(boolean viewed) {
         SampleData s = factory.getSampleData();
         listings.alocaAutomat(s.ofertaVanzareId());
         listings.activeazaAnunt(s.ofertaVanzareId());
         Integer interest =
                 clienti.inregistreazaInteres(
-                        s.cumparatorId(), s.ofertaVanzareId(), s.cerereCumparareId(), s.dataReferinta());
+                        s.cumparatorId(),
+                        s.ofertaVanzareId(),
+                        s.cerereCumparareId(),
+                        s.dataReferinta());
         Integer viewing =
                 clienti.programeazaVizionare(
                         interest, s.agentVanzareId(), s.dataReferinta().plusDays(2).atTime(15, 0));
@@ -106,11 +119,15 @@ class PostgresPersistenceTest {
         assertEquals(
                 1,
                 jdbc.queryForObject(
-                        "select count(*) from flyway_schema_history where version = '1' and success", Integer.class));
+                        "select count(*) from flyway_schema_history where success and version ="
+                                + " '1'",
+                        Integer.class));
         SampleData s = factory.getSampleData();
         tx(
                 () -> {
-                    assertSame(persoane.getById(s.agentVanzareId()), agenti.getById(s.agentVanzareId()));
+                    assertSame(
+                            persoane.getById(s.agentVanzareId()),
+                            agenti.getById(s.agentVanzareId()));
                     Agent a = agenti.getById(s.agentVanzareId());
                     assertEquals(2, a.getZone().size());
                     assertTrue(a.acoperaZona(zone.getById(s.zonaCopouId())));
@@ -137,7 +154,8 @@ class PostgresPersistenceTest {
                                      "--spring.datasource.username="
                                              + System.getenv().getOrDefault("TEST_DB_USERNAME", "test"),
                                      "--spring.datasource.password="
-                                             + System.getenv().getOrDefault("TEST_DB_PASSWORD", "test"))) {
+                                             + System.getenv()
+                                             .getOrDefault("TEST_DB_PASSWORD", "test"))) {
             var newFactory = restarted.getBean(IRealEstateEntityFactory.class);
             assertEquals(before, newFactory.getSampleData());
             newFactory.initDomainServiceEntities();
@@ -199,7 +217,9 @@ class PostgresPersistenceTest {
                                             LocalDate.now().minusYears(2),
                                             new BigDecimal("4000"));
                             a.adaugaZona(
-                                    zone.getById(s.sample().zonaCopouId()), LocalDate.now().minusYears(1), null);
+                                    zone.getById(s.sample().zonaCopouId()),
+                                    LocalDate.now().minusYears(1),
+                                    null);
                             return agenti.add(a).getId();
                         });
         listings.alocaAnunt(s.sample().ofertaVanzareId(), other);
@@ -208,7 +228,10 @@ class PostgresPersistenceTest {
                     Oferta o = oferte.getById(s.sample().ofertaVanzareId());
                     assertEquals(StareOferta.ACTIVA, o.getStare());
                     assertEquals(other, o.getAgent().getId());
-                    assertFalse(agenti.getById(s.sample().agentVanzareId()).getPortofoliu().contains(o));
+                    assertFalse(
+                            agenti.getById(s.sample().agentVanzareId())
+                                    .getPortofoliu()
+                                    .contains(o));
                     assertTrue(agenti.getById(other).getPortofoliu().contains(o));
                     return null;
                 });
@@ -221,10 +244,11 @@ class PostgresPersistenceTest {
         Integer image =
                 tx(
                         () ->
-                                oferte
-                                        .getById(s.ofertaVanzareId())
+                                oferte.getById(s.ofertaVanzareId())
                                         .adaugaImagine(
-                                                "https://example.test/copou/dormitor.jpg", "Dormitor", LocalDate.now())
+                                                "https://example.test/copou/dormitor.jpg",
+                                                "Dormitor",
+                                                LocalDate.now())
                                         .getId());
         tx(
                 () -> {
@@ -261,16 +285,19 @@ class PostgresPersistenceTest {
                     assertEquals(4, v.getNivelInteres());
                     assertSame(i, v.getInteres());
                     Vizionare other =
-                            interese
-                                    .getById(s.sample().interesInchiriereId())
+                            interese.getById(s.sample().interesInchiriereId())
                                     .getVizionare(s.sample().vizionareInchiriereId());
                     assertNotEquals(
-                            v, other, "Child domain IDs are local; persisted identity must distinguish them");
+                            v,
+                            other,
+                            "Child domain IDs are local; persisted identity must distinguish them");
                     return null;
                 });
         // Both interests have viewing number 1, but database surrogate PKs are distinct.
         assertEquals(
-                2, jdbc.queryForObject("select count(*) from vizionari where domain_id=1", Integer.class));
+                2,
+                jdbc.queryForObject(
+                        "select count(*) from vizionari where domain_id=1", Integer.class));
         assertEquals(
                 2,
                 jdbc.queryForObject(
@@ -286,12 +313,19 @@ class PostgresPersistenceTest {
                 RegulaBusinessException.class,
                 () ->
                         clienti.inregistreazaInteres(
-                                s.sample().cumparatorId(), s.sample().ofertaVanzareId(), null, LocalDate.now()));
+                                s.sample().cumparatorId(),
+                                s.sample().ofertaVanzareId(),
+                                null,
+                                LocalDate.now()));
         Integer otherClient =
-                clienti.inregistreazaClient("Marin", "Ana", "0700000003", "ana@example.test", "Iasi");
+                clienti.inregistreazaClient(
+                        "Marin", "Ana", "0700000003", "ana@example.test", "Iasi");
         Integer otherInterest =
                 clienti.inregistreazaInteres(
-                        otherClient, s.sample().ofertaVanzareId(), null, s.sample().dataReferinta());
+                        otherClient,
+                        s.sample().ofertaVanzareId(),
+                        null,
+                        s.sample().dataReferinta());
         assertThrows(
                 RegulaBusinessException.class,
                 () ->
@@ -304,12 +338,18 @@ class PostgresPersistenceTest {
                 RegulaBusinessException.class,
                 () ->
                         clienti.inregistreazaRezultatVizionare(
-                                s.interesId(), s.vizionareId(), "feedback", 6, DecizieClient.CONTINUA));
+                                s.interesId(),
+                                s.vizionareId(),
+                                "feedback",
+                                6,
+                                DecizieClient.CONTINUA));
         tx(
                 () -> {
                     assertEquals(
                             StareVizionare.CONFIRMATA,
-                            interese.getById(s.interesId()).getVizionare(s.vizionareId()).getStare());
+                            interese.getById(s.interesId())
+                                    .getVizionare(s.vizionareId())
+                                    .getStare());
                     return null;
                 });
     }
@@ -320,7 +360,9 @@ class PostgresPersistenceTest {
         Scenario s = scenario(true);
         Integer result =
                 tranzactii.initiazaTranzactie(
-                        s.interesId(), s.sample().agentVanzareId(), s.sample().dataReferinta().plusDays(2));
+                        s.interesId(),
+                        s.sample().agentVanzareId(),
+                        s.sample().dataReferinta().plusDays(2));
         tx(
                 () -> {
                     Rezultat r = rezultate.getById(result);
@@ -353,11 +395,15 @@ class PostgresPersistenceTest {
                 RegulaBusinessException.class,
                 () ->
                         tranzactii.initiazaTranzactie(
-                                s.interesId(), s.sample().agentVanzareId(), s.sample().dataReferinta()));
+                                s.interesId(),
+                                s.sample().agentVanzareId(),
+                                s.sample().dataReferinta()));
         assertEquals(0, rezultate.size());
         tx(
                 () -> {
-                    assertEquals(StareOferta.ACTIVA, oferte.getById(s.sample().ofertaVanzareId()).getStare());
+                    assertEquals(
+                            StareOferta.ACTIVA,
+                            oferte.getById(s.sample().ofertaVanzareId()).getStare());
                     return null;
                 });
     }
@@ -381,70 +427,68 @@ class PostgresPersistenceTest {
         assertEquals(0, rezultate.size());
         tx(
                 () -> {
-                    assertEquals(StareOferta.ACTIVA, oferte.getById(s.sample().ofertaVanzareId()).getStare());
+                    assertEquals(
+                            StareOferta.ACTIVA,
+                            oferte.getById(s.sample().ofertaVanzareId()).getStare());
                     assertEquals(StareInteres.ACTIV, interese.getById(s.interesId()).getStare());
                     return null;
                 });
     }
 
     @Test
-        // Both service and reloaded domain objects must reject unsupported persistent workflows.
-    void unimplementedOperationsAreRejectedAtServiceAndDomainBoundary() {
+    void negotiationIsStoredThroughServiceAndLoadedAggregate() {
         Scenario s = scenario(true);
-        Integer result =
+        Integer id =
                 tranzactii.initiazaTranzactie(
-                        s.interesId(), s.sample().agentVanzareId(), s.sample().dataReferinta().plusDays(2));
-        assertThrows(
-                RegulaBusinessException.class,
-                () ->
-                        tranzactii.adaugaPropunere(
-                                result, new BigDecimal("80000"), ParteNegociere.CUMPARATOR, LocalDate.now(), ""));
-        assertThrows(
-                RegulaBusinessException.class,
-                () ->
-                        tx(
-                                () ->
-                                        rezultate
-                                                .getById(result)
-                                                .adaugaPropunere(
-                                                        new BigDecimal("80000"),
-                                                        ParteNegociere.CUMPARATOR,
-                                                        LocalDate.now(),
-                                                        "")));
+                        s.interesId(),
+                        s.sample().agentVanzareId(),
+                        s.sample().dataReferinta().plusDays(2));
+        tranzactii.adaugaPropunere(
+                id,
+                new BigDecimal("80000"),
+                ParteNegociere.CUMPARATOR,
+                s.sample().dataReferinta().plusDays(2),
+                "Prima oferta");
         tx(
                 () -> {
-                    assertEquals(StareRezultat.INITIAT, rezultate.getById(result).getStare());
+                    Rezultat r = rezultate.getById(id);
+                    assertEquals(StareRezultat.NEGOCIERE, r.getStare());
+                    assertEquals(1, r.getPropuneri().size());
+                    assertSame(r, r.getPropuneri().getFirst().getRezultat());
                     return null;
                 });
     }
 
     @Test
-        // A new advanced in-memory result must not be saved while silently losing transient data.
-    void entityCallbackRejectsAdvancedStateBuiltBeforeFirstSave() {
+    void advancedStateBuiltBeforeFirstSaveCascadesWithoutDataLoss() {
         Scenario s = scenario(true);
-        assertThrows(
-                RuntimeException.class,
-                () ->
-                        tx(
-                                () -> {
-                                    Rezultat r =
-                                            factory.buildRezultat(
-                                                    rezultate.getNextID(),
-                                                    interese.getById(s.interesId()),
-                                                    agenti.getById(s.sample().agentVanzareId()),
-                                                    s.sample().dataReferinta().plusDays(2));
-                                    r.adaugaPropunere(
-                                            new BigDecimal("80000"),
-                                            ParteNegociere.CUMPARATOR,
-                                            s.sample().dataReferinta().plusDays(2),
-                                            "");
-                                    rezultate.add(r);
-                                    return null;
-                                }));
-        assertEquals(0, rezultate.size());
+        Integer id =
+                tx(
+                        () -> {
+                            Rezultat r =
+                                    factory.buildRezultat(
+                                            rezultate.getNextID(),
+                                            interese.getById(s.interesId()),
+                                            agenti.getById(s.sample().agentVanzareId()),
+                                            s.sample().dataReferinta().plusDays(2));
+                            r.adaugaPropunere(
+                                    new BigDecimal("80000"),
+                                    ParteNegociere.CUMPARATOR,
+                                    s.sample().dataReferinta().plusDays(2),
+                                    "");
+                            r.acceptaPropunerea();
+                            r.pregatesteContract();
+                            rezultate.add(r);
+                            return r.getId();
+                        });
         tx(
                 () -> {
-                    assertEquals(StareOferta.ACTIVA, oferte.getById(s.sample().ofertaVanzareId()).getStare());
+                    Rezultat r = rezultate.getById(id);
+                    assertEquals(StareRezultat.PREGATIRE_CONTRACT, r.getStare());
+                    assertEquals(StarePropunere.ACCEPTATA, r.getPropuneri().getFirst().getStare());
+                    assertEquals(
+                            0,
+                            new BigDecimal("80000").compareTo(r.getContract().getPretNegociat()));
                     return null;
                 });
     }
@@ -475,9 +519,9 @@ class PostgresPersistenceTest {
                     return null;
                 });
     }
-//    SELECT domain_id, pret_listare, created_at, updated_at, version
-//FROM public.oferte
-//WHERE domain_id = (
-//    SELECT oferta_vanzare_id FROM public.demo_dataset WHERE id = 1
-//);
+    //    SELECT domain_id, pret_listare, created_at, updated_at, version
+    // FROM public.oferte
+    // WHERE domain_id = (
+    //    SELECT oferta_vanzare_id FROM public.demo_dataset WHERE id = 1
+    // );
 }

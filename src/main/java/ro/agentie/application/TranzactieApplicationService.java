@@ -1,15 +1,18 @@
 package ro.agentie.application;
 
-import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.util.function.Consumer;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+
 import ro.agentie.application.events.WorkflowEvent;
 import ro.agentie.domain.transaction.*;
 import ro.agentie.infrastructure.*;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.function.Consumer;
+
 // Only the legacy memory profile registers this implementation.
-// PostgreSQL uses a separate adapter for the same application-facing interface.
+// PostgreSQL registers the subclass with JPA adapters; both modes execute these business steps.
 @org.springframework.context.annotation.Profile("memory")
 @org.springframework.transaction.annotation.Transactional
 @Service
@@ -36,12 +39,18 @@ public class TranzactieApplicationService implements ITranzactieWorkflowService 
     public Integer initiazaTranzactie(Integer interesId, Integer agentId, LocalDate data) {
         Rezultat r =
                 factory.buildRezultat(
-                        rezultate.getNextID(), interese.getById(interesId), agenti.getById(agentId), data);
+                        rezultate.getNextID(),
+                        interese.getById(interesId),
+                        agenti.getById(agentId),
+                        data);
         rezultate.add(r);
         events.publishEvent(new WorkflowEvent("INITIERE_TRANZACTIE", r.getId()));
         return r.getId();
     }
 
+    // In JPA mode this runs inside the public service method's transaction. Referenced listing,
+    // interest and request are managed entities: dirty checking saves their changes too.
+    // A flush or commit failure rolls back the entire use case, including cascaded children.
     private void modifica(Integer id, String actiune, Consumer<Rezultat> operation) {
         Rezultat r = rezultate.getById(id);
         operation.accept(r);
@@ -131,4 +140,14 @@ public class TranzactieApplicationService implements ITranzactieWorkflowService 
     public Rezultat getRezultat(Integer id) {
         return rezultate.getById(id);
     }
+
+    /** Close a completed rental's active contract; the historical listing remains INCHIRIATA. */
+    public void incheieInchiriere(Integer id) {
+        modifica(id, "INCHEIERE_INCHIRIERE", Rezultat::incheieInchiriere);
+    }
+
+    public void reziliazaInchiriere(Integer id, String motiv) {
+        modifica(id, "REZILIERE_INCHIRIERE", r -> r.reziliazaInchiriere(motiv));
+    }
+
 }
