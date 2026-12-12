@@ -106,7 +106,7 @@ class PostgresPersistenceTest {
         assertEquals(
                 1,
                 jdbc.queryForObject(
-                        "select count(*) from flyway_schema_history where success", Integer.class));
+                        "select count(*) from flyway_schema_history where version = '1' and success", Integer.class));
         SampleData s = factory.getSampleData();
         tx(
                 () -> {
