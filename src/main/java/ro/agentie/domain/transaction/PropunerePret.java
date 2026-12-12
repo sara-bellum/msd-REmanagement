@@ -1,21 +1,54 @@
 package ro.agentie.domain.transaction;
 
+import jakarta.persistence.*;
+
+import ro.agentie.domain.shared.*;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Objects;
-import ro.agentie.domain.shared.*;
 
-public final class PropunerePret extends Entitate {
-    private final BigDecimal suma;
-    private final ParteNegociere parte;
-    private final LocalDate dataPropunere;
-    private final String observatii;
+/** A proposal is an owned child of Rezultat, including its negotiation history. */
+@Entity
+@Table(
+        name = "propuneri_pret",
+        uniqueConstraints = @UniqueConstraint(columnNames = {"rezultat_id", "domain_id"}))
+public class PropunerePret extends Entitate {
+    protected PropunerePret() {}
+
+    // domainId is local to this result; persistenceId remains the unique database key.
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "rezultat_id", nullable = false)
+    private Rezultat rezultat;
+
+    @Column(nullable = false, precision = 19, scale = 2)
+    private BigDecimal suma;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private ParteNegociere parte;
+
+    @Column(nullable = false)
+    private LocalDate dataPropunere;
+
+    @Column(length = 2000)
+    private String observatii;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
     private StarePropunere stare = StarePropunere.IN_ASTEPTARE;
 
     PropunerePret(
-            Integer id, BigDecimal suma, ParteNegociere parte, LocalDate data, String observatii) {
+            Integer id,
+            Rezultat rezultat,
+            BigDecimal suma,
+            ParteNegociere parte,
+            LocalDate data,
+            String observatii) {
         super(id);
+        this.rezultat = Objects.requireNonNull(rezultat);
         this.suma = Reguli.pozitiv(suma, "Suma");
+        Reguli.cere(suma.stripTrailingZeros().scale() <= 2, "Suma are maximum doua zecimale!");
         this.parte = Objects.requireNonNull(parte);
         dataPropunere = Objects.requireNonNull(data);
         this.observatii = observatii;
@@ -38,6 +71,10 @@ public final class PropunerePret extends Entitate {
 
     private void verifica() {
         Reguli.cere(stare == StarePropunere.IN_ASTEPTARE, "Propunerea nu este in asteptare!");
+    }
+
+    public Rezultat getRezultat() {
+        return rezultat;
     }
 
     public Integer getIdPropunere() {

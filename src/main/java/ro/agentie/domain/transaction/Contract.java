@@ -1,22 +1,50 @@
 package ro.agentie.domain.transaction;
 
+import jakarta.persistence.*;
+
+import ro.agentie.domain.shared.*;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Objects;
-import ro.agentie.domain.shared.*;
 
-public final class Contract extends Entitate {
-    private final TipRezultat tipContract;
-    private final BigDecimal pretNegociat;
+/** Contract lifecycle is controlled by its transaction aggregate, not a separate repository. */
+@Entity
+@Table(name = "contracte", uniqueConstraints = @UniqueConstraint(columnNames = "domain_id"))
+public class Contract extends Entitate {
+    protected Contract() {}
+
+    @OneToOne(mappedBy = "contract", fetch = FetchType.LAZY)
+    private Rezultat rezultat;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private TipRezultat tipContract;
+
+    @Column(nullable = false, precision = 19, scale = 2)
+    private BigDecimal pretNegociat;
+
+    @Enumerated(EnumType.STRING)
     private MetodaPlata metodaPlata;
+
+    @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal avans = BigDecimal.ZERO;
+
     private boolean avansPlatit;
+    @Column(length = 2000)
     private String graficPlati = "", clauze = "";
     private LocalDate dataInceput, dataSfarsit, dataSemnare;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
     private StareContract stare = StareContract.CIORNA;
 
-    Contract(Integer id, TipRezultat tip, BigDecimal pret) {
+    @Column(length = 2000)
+    private String motivReziliere;
+
+    Contract(Integer id, Rezultat rezultat, TipRezultat tip, BigDecimal pret) {
         super(id);
+        this.rezultat = Objects.requireNonNull(rezultat);
         tipContract = Objects.requireNonNull(tip);
         pretNegociat = Reguli.pozitiv(pret, "Pret");
     }
@@ -33,6 +61,8 @@ public final class Contract extends Entitate {
                 "Contractul nu mai poate fi modificat!");
         Objects.requireNonNull(metoda);
         Reguli.nenegativ(avans, "Avans");
+        // Reject sub-cent amounts rather than let PostgreSQL silently round a financial obligation.
+        Reguli.cere(avans.stripTrailingZeros().scale() <= 2, "Avansul are maximum doua zecimale!");
         if (tipContract == TipRezultat.VANZARE)
             Reguli.cere(avans.compareTo(pretNegociat) <= 0, "Avansul depaseste pretul!");
         if (tipContract == TipRezultat.INCHIRIERE)
@@ -91,11 +121,20 @@ public final class Contract extends Entitate {
         stare = StareContract.FINALIZAT;
     }
 
-    void reziliaza() {
+    void reziliaza(String motiv) {
         Reguli.cere(
                 stare != StareContract.FINALIZAT && stare != StareContract.REZILIAT,
                 "Contractul este inchis!");
+        motivReziliere = Reguli.text(motiv, "Motiv reziliere");
         stare = StareContract.REZILIAT;
+    }
+
+    public Rezultat getRezultat() {
+        return rezultat;
+    }
+
+    public String getMotivReziliere() {
+        return motivReziliere;
     }
 
     public boolean obligatiiFinanciareIndeplinite() {
