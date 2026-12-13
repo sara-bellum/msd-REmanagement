@@ -1,9 +1,13 @@
 package ro.agentie.domain.client;
 
+import com.fasterxml.jackson.annotation.JsonBackReference;
+
 import jakarta.persistence.*;
+
+import ro.agentie.domain.shared.*;
+
 import java.time.LocalDateTime;
 import java.util.Objects;
-import ro.agentie.domain.shared.*;
 
 // A viewing is saved through its parent interest, not through a separate repository.
 @Entity
@@ -71,7 +75,8 @@ public class Vizionare extends Entitate {
     }
 
     public void inregistreazaRezultat(String feedback, int nivel, DecizieClient decizie) {
-        Reguli.cere(stare == StareVizionare.CONFIRMATA, "Rezultatul necesita o vizionare confirmata!");
+        Reguli.cere(
+                stare == StareVizionare.CONFIRMATA, "Rezultatul necesita o vizionare confirmata!");
         Reguli.cere(interes.getStare() == StareInteres.ACTIV, "Interesul nu este activ!");
         Reguli.cere(nivel >= 1 && nivel <= 5, "Nivelul de interes trebuie sa fie intre 1 si 5!");
         String text = Reguli.text(feedback, "Feedback");
@@ -91,6 +96,7 @@ public class Vizionare extends Entitate {
         return getId();
     }
 
+    @JsonBackReference("vizionari")
     public Interes getInteres() {
         return interes;
     }
