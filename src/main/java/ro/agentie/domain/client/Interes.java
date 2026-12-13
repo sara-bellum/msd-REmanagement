@@ -1,10 +1,14 @@
 package ro.agentie.domain.client;
 
+import com.fasterxml.jackson.annotation.JsonManagedReference;
+
 import jakarta.persistence.*;
-import java.time.*;
-import java.util.*;
+
 import ro.agentie.domain.listing.*;
 import ro.agentie.domain.shared.*;
+
+import java.time.*;
+import java.util.*;
 
 // An interest links one client to a listing and optionally to a request; it owns its viewings.
 @Entity
@@ -58,7 +62,8 @@ public class Interes extends Entitate {
         Reguli.cere(oferta.esteDisponibila(), "Oferta nu mai este activa!");
         if (cerere != null) {
             Reguli.cere(
-                    client.esteAceeasiPersoanaCu(cerere.getClient()), "Cererea apartine altui client!");
+                    client.esteAceeasiPersoanaCu(cerere.getClient()),
+                    "Cererea apartine altui client!");
             Reguli.cere(cerere.getStare() == StareCerere.ACTIVA, "Cererea nu este activa!");
             Reguli.cere(
                     (cerere.getTipCerere() == TipCerere.CUMPARARE)
@@ -93,9 +98,11 @@ public class Interes extends Entitate {
     public void verificaIntrareInTranzactie() {
         Reguli.cere(stare == StareInteres.ACTIV, "Interesul nu este activ!");
         Reguli.cere(
-                aVizionatOferta(), "Clientul trebuie sa fi vizionat proprietatea inainte de tranzactie!");
+                aVizionatOferta(),
+                "Clientul trebuie sa fi vizionat proprietatea inainte de tranzactie!");
         Reguli.cere(
-                cerere == null || cerere.getStare() == StareCerere.ACTIVA, "Cererea nu este activa!");
+                cerere == null || cerere.getStare() == StareCerere.ACTIVA,
+                "Cererea nu este activa!");
     }
 
     public void intraInTranzactie() {
@@ -160,6 +167,7 @@ public class Interes extends Entitate {
         return stare;
     }
 
+    @JsonManagedReference("vizionari")
     public List<Vizionare> getVizionari() {
         return List.copyOf(vizionari);
     }
