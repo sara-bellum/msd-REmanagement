@@ -1,0 +1,35 @@
+# Start PostgreSQL and the demo profile from PowerShell before running these requests.
+# docker compose up -d --wait postgres
+# $env:AGENTIE_AGENT_PASSWORD = 'your-local-demo-password'
+# .\mvnw.cmd spring-boot:run '-Dspring-boot.run.profiles=demo'
+#
+# In IntelliJ set AGENTIE_AGENT_PASSWORD for the HTTP Client run configuration as well.
+# Postman users can use Basic Auth with the username agent and the same password.
+# Replace listingId below with the id of a NOUA listing returned by the first request.
+@baseUrl = http://localhost:8080
+@listingId = 1
+
+### List offers and their image metadata
+GET {{baseUrl}}/api/oferte
+Authorization: Basic agent {{$env.AGENTIE_AGENT_PASSWORD}}
+Accept: application/json
+
+### Browse the zone catalog exported by Spring Data REST
+GET {{baseUrl}}/repository/zone
+Authorization: Basic agent {{$env.AGENTIE_AGENT_PASSWORD}}
+Accept: application/hal+json
+
+### Assign a new listing to an agent
+POST {{baseUrl}}/api/oferte/{{listingId}}/alocare-automata
+Authorization: Basic agent {{$env.AGENTIE_AGENT_PASSWORD}}
+X-Agency-Request: 1
+
+### Activate the assigned listing
+POST {{baseUrl}}/api/oferte/{{listingId}}/activare
+Authorization: Basic agent {{$env.AGENTIE_AGENT_PASSWORD}}
+X-Agency-Request: 1
+
+### Verify the new listing state
+GET {{baseUrl}}/api/oferte/{{listingId}}
+Authorization: Basic agent {{$env.AGENTIE_AGENT_PASSWORD}}
+Accept: application/json
