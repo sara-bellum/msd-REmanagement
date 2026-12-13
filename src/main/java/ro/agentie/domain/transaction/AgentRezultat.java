@@ -1,8 +1,12 @@
 package ro.agentie.domain.transaction;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 import jakarta.persistence.*;
-import java.math.*;
+
 import ro.agentie.domain.shared.*;
+
+import java.math.*;
 
 // Agent participation belongs to a transaction; the agent itself remains an independent entity.
 @Entity
@@ -44,7 +48,9 @@ public class AgentRezultat extends Entitate {
         return agent;
     }
 
+    @JsonIgnore
     public Rezultat getRezultat() {
         return rezultat;
     }
+
 }

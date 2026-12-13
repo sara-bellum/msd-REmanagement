@@ -1,6 +1,9 @@
 package ro.agentie.domain.transaction;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 import jakarta.persistence.*;
+
 
 import ro.agentie.domain.shared.*;
 
@@ -129,6 +132,7 @@ public class Contract extends Entitate {
         stare = StareContract.REZILIAT;
     }
 
+    @JsonIgnore
     public Rezultat getRezultat() {
         return rezultat;
     }
