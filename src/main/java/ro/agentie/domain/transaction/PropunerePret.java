@@ -1,6 +1,9 @@
 package ro.agentie.domain.transaction;
 
+import com.fasterxml.jackson.annotation.JsonBackReference;
+
 import jakarta.persistence.*;
+
 
 import ro.agentie.domain.shared.*;
 
@@ -73,6 +76,7 @@ public class PropunerePret extends Entitate {
         Reguli.cere(stare == StarePropunere.IN_ASTEPTARE, "Propunerea nu este in asteptare!");
     }
 
+    @JsonBackReference("propuneri")
     public Rezultat getRezultat() {
         return rezultat;
     }

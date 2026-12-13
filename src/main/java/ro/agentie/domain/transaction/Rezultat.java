@@ -1,5 +1,7 @@
 package ro.agentie.domain.transaction;
 
+import com.fasterxml.jackson.annotation.JsonManagedReference;
+
 import jakarta.persistence.*;
 
 import ro.agentie.domain.client.*;
@@ -415,6 +417,7 @@ public class Rezultat extends Entitate {
         return contract;
     }
 
+    @JsonManagedReference("propuneri")
     public List<PropunerePret> getPropuneri() {
         return List.copyOf(propuneri);
     }
