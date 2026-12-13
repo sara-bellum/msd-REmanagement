@@ -1,8 +1,14 @@
 package ro.agentie.domain.shared;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonRootName;
+
 import jakarta.persistence.*;
 
 // Zones are shared reference entities and must not be deleted with a listing.
+// Spring Data REST exposes the zone catalog in HAL. Keep audit fields internal.
+@JsonRootName("zona")
+@JsonIgnoreProperties({"persistenceId", "version", "createdAt", "updatedAt", "id"})
 @Entity
 @Table(name = "zone", uniqueConstraints = @UniqueConstraint(columnNames = "domain_id"))
 public class Zona extends Entitate {
